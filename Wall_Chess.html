@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wall Chess - Multiplayer</title>
+    <!-- PeerJS қосылу үшін қажет -->
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #1e272e;
+            font-family: 'Segoe UI', sans-serif;
+            color: white;
+            overflow: hidden;
+            height: 100vh;
+            justify-content: center;
+        }
+
+        /* Экрандар */
+        #login-screen, #menu-screen, #multiplayer-screen, #game-screen {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+        }
+        #game-screen { display: none; justify-content: flex-start; height: 100%; padding-top: 10px; overflow-y: auto; }
+        #menu-screen { display: none; }
+        #multiplayer-screen { display: none; }
+
+        .box {
+            background: #2f3640;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5);
+            width: 300px;
+        }
+        .box h2 { margin-top: 0; color: #fbc531; }
+
+        input {
+            width: 90%;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 8px;
+            border: none;
+            font-size: 16px;
+            text-align: center;
+        }
+
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            font-weight: bold;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: 0.2s;
+            margin-top: 10px;
+            width: 100%;
+        }
+        button:active { transform: scale(0.97); }
+        .btn-primary { background-color: #00a8ff; color: white; }
+        .btn-success { background-color: #4cd137; color: white; }
+        .btn-warning { background-color: #fbc531; color: #2f3640; }
+        .btn-room { background-color: #e84118; color: white; }
+        .btn-ghost { background-color: #718093; color: white; }
+
+        #rotate-btn { background-color: #9c88ff; color: white; display: none; }
+
+        /* Ойын интерфейсі */
+        #game-header { text-align: center; width: 100%; margin-bottom: 10px; }
+        .stats { display: flex; gap: 30px; background: #2f3640; padding: 10px 20px; border-radius: 20px; margin-bottom: 5px; justify-content: center; }
+        canvas { background-color: #353b48; border: 4px solid #dcdde1; border-radius: 12px; max-width: 95vw; cursor: pointer; }
+        .controls { margin-top: 10px; display: flex; gap: 10px; justify-content: center; width: 100%; }
+
+        #room-info {
+            display: none;
+            margin-top: 6px;
+            color: #fbc531;
+            font-weight: bold;
+            letter-spacing: 1px;
+            font-size: 14px;
+        }
+
+        #chat-notify {
+            display: none;
+            margin-top: 14px;
+            background: #2f3640;
+            color: #fbc531;
+            font-weight: bold;
+            font-size: 14px;
+            padding: 8px 18px;
+            border-radius: 20px;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+            animation: popIn 0.2s ease;
+        }
+
+        #chat-section {
+            display: none;
+            width: 90%;
+            max-width: 340px;
+            margin: 18px 0 30px 0;
+            background: #2f3640;
+            border-radius: 15px;
+            padding: 15px;
+            box-sizing: border-box;
+        }
+        #chat-section h3 { margin: 0 0 10px 0; color: #fbc531; text-align: center; font-size: 16px; }
+        #chat-messages {
+            height: 180px;
+            overflow-y: auto;
+            background: #262c33;
+            border-radius: 10px;
+            padding: 8px;
+            margin-bottom: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .chat-msg { max-width: 78%; padding: 6px 10px; border-radius: 10px; font-size: 14px; line-height: 1.3; word-wrap: break-word; }
+        .chat-msg.me { align-self: flex-end; background: #00a8ff; color: white; }
+        .chat-msg.them { align-self: flex-start; background: #57606f; color: white; }
+        .chat-msg .chat-name { font-size: 11px; opacity: 0.8; display: block; margin-bottom: 2px; }
+        .chat-input-row { display: flex; gap: 8px; }
+        .chat-input-row input { flex: 1; margin: 0; }
+        .chat-input-row button { width: auto; padding: 10px 16px; margin: 0; background: #4cd137; color: white; }
+
+        #alert-msg { color: #e84118; font-weight: bold; margin-top: 5px; height: 20px; }
+        #mp-alert-msg { color: #e84118; font-weight: bold; margin-top: 5px; height: 18px; font-size: 14px; }
+
+        /* Жеңіс терезесі */
+        #win-overlay {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); flex-direction: column; justify-content: center; align-items: center; z-index: 100;
+        }
+        #win-text { font-size: 48px; margin-bottom: 20px; font-weight: bold; }
+        #reset-btn { width: auto; }
+
+        /* Жалпы қалқыма терезелер (күту / қосылу хабары) */
+        .popup-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.78);
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 150;
+        }
+        .popup-card {
+            background: linear-gradient(160deg, #2f3640, #262c33);
+            padding: 34px 40px;
+            border-radius: 20px;
+            text-align: center;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.6);
+            border: 1px solid #3d4450;
+            width: 280px;
+            animation: popIn 0.25s ease;
+        }
+        .popup-icon { font-size: 46px; margin-bottom: 8px; }
+        .popup-title { font-size: 18px; font-weight: bold; margin-bottom: 6px; }
+        .popup-sub { font-size: 13px; color: #a4b0be; margin-bottom: 14px; }
+        .popup-code {
+            font-size: 30px;
+            font-weight: bold;
+            letter-spacing: 6px;
+            color: #fbc531;
+            margin-bottom: 14px;
+        }
+        .spinner {
+            width: 34px; height: 34px;
+            border: 4px solid #3d4450;
+            border-top-color: #00a8ff;
+            border-radius: 50%;
+            margin: 0 auto 14px auto;
+            animation: spin 0.9s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes popIn {
+            from { transform: scale(0.85); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 1. АВТОРИЗАЦИЯ (НИК) -->
+    <div id="login-screen">
+        <div class="box">
+            <h2>Wall Chess</h2>
+            <p>Ойынға қосылу үшін атыңызды жазыңыз:</p>
+            <input type="text" id="nickname-input" placeholder="Ник (Аты-жөні)" maxlength="15">
+            <button class="btn-primary" onclick="saveNickname()">Кіру</button>
+        </div>
+    </div>
+
+    <!-- 2. БАСТЫ МЕНЮ -->
+    <div id="menu-screen">
+        <div class="box">
+            <h2>Меню</h2>
+            <p>Сәлем, <b id="display-name" style="color:#00a8ff"></b>!</p>
+
+            <button class="btn-success" onclick="startLocalGame()">Ойнау (1 телефонда)</button>
+            <button class="btn-primary" onclick="showMultiplayerMenu()">🌐 Мультиплеер</button>
+        </div>
+    </div>
+
+    <!-- 2.1 МУЛЬТИПЛЕЕР МЕНЮСІ -->
+    <div id="multiplayer-screen">
+        <div class="box">
+            <h2>Мультиплеер</h2>
+            <button class="btn-room" onclick="openAsRoom()">🚪 Комната ашу</button>
+
+            <hr style="border-color: #718093; margin: 20px 0;">
+
+            <p style="margin-bottom: 5px; font-size: 14px;">Комнатаға кіру:</p>
+            <input type="number" id="join-code-input" placeholder="6-санды код" maxlength="6">
+            <button class="btn-primary" onclick="joinRoom()">Кіру</button>
+            <div id="mp-alert-msg"></div>
+
+            <button class="btn-ghost" onclick="backToMenu()">⬅ Артқа</button>
+        </div>
+    </div>
+
+    <!-- 3. ОЙЫН ЭКРАНЫ -->
+    <div id="game-screen">
+        <div id="game-header">
+            <div class="stats">
+                <span style="color: #00a8ff"><span id="p1-name">Көк</span>: <b id="p1-walls">10</b>🧱</span>
+                <span style="color: #e84118"><span id="p2-name">Қызыл</span>: <b id="p2-walls">10</b>🧱</span>
+            </div>
+            <div id="status-text" style="font-size: 18px;">Көктің жүрісі</div>
+            <div id="room-info"></div>
+            <div id="alert-msg"></div>
+        </div>
+
+        <canvas id="board"></canvas>
+
+        <div class="controls">
+            <button id="wall-btn" class="btn-warning" onclick="handleWallButtonClick()" style="width: auto;">🧱 Қабырға қою</button>
+            <button id="rotate-btn" onclick="rotateWall()" style="width: auto;">🔄 Бұру</button>
+        </div>
+
+        <button id="cancel-wall-btn" class="btn-ghost" style="display: none; width: auto; margin-top: 14px;" onclick="cancelWallMode()">✋ Болдырмау</button>
+
+        <button id="leave-room-btn" class="btn-room" style="display: none; width: auto; margin-top: 10px;" onclick="askLeaveRoom()">🚪 Комнатадан шығу</button>
+
+        <div id="chat-notify" onclick="scrollToChat()">сізге хабарлама келді ↓</div>
+
+        <div id="chat-section">
+            <h3>💬 Чат</h3>
+            <div id="chat-messages"></div>
+            <div class="chat-input-row">
+                <input type="text" id="chat-input" placeholder="Хабарлама жазу..." maxlength="200">
+                <button onclick="sendChatMessage()">➤</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ЖЕҢІС ТЕРЕЗЕСІ -->
+    <div id="win-overlay">
+        <div id="win-text"></div>
+        <button id="reset-btn" class="btn-success" onclick="resetGame()">🔄 Қайта ойнау</button>
+    </div>
+
+    <!-- ҚАРСЫЛАСТЫ КҮТУ ТЕРЕЗЕСІ (хост ойыншы үшін) -->
+    <div id="waiting-overlay" class="popup-overlay">
+        <div class="popup-card">
+            <div class="spinner"></div>
+            <div class="popup-title">Қарсыласты күтудеміз...</div>
+            <div class="popup-sub">Осы кодты досыңызға жіберіңіз</div>
+            <div class="popup-code" id="waiting-code"></div>
+            <div class="popup-sub">Ол қосылған бойда ойын басталады</div>
+        </div>
+    </div>
+
+    <!-- ОЙЫНШЫ ҚОСЫЛДЫ ТЕРЕЗЕСІ -->
+    <div id="join-popup" class="popup-overlay">
+        <div class="popup-card">
+            <div class="popup-icon">✅</div>
+            <div class="popup-title" id="join-popup-text"></div>
+            <div class="popup-sub">Ойынды бастауға болады</div>
+            <button class="btn-success" onclick="closeJoinPopup()">Жарайды</button>
+        </div>
+    </div>
+
+    <!-- КОМНАТАДАН ШЫҒУДЫ РАСТАУ ТЕРЕЗЕСІ -->
+    <div id="leave-confirm-popup" class="popup-overlay">
+        <div class="popup-card">
+            <div class="popup-icon">🚪</div>
+            <div class="popup-title">Комнатадан шығу керек пе?</div>
+            <button class="btn-room" onclick="confirmLeaveRoom()">Шығу</button>
+            <button class="btn-ghost" onclick="closeLeaveConfirm()">⬅ Артқа</button>
+        </div>
+    </div>
+
+    <!-- ҚАРСЫЛАС ШЫҒЫП КЕТКЕНІ ТУРАЛЫ ТЕРЕЗЕ -->
+    <div id="opponent-left-popup" class="popup-overlay">
+        <div class="popup-card">
+            <div class="popup-icon">⚠️</div>
+            <div class="popup-title">Ойын тоқтатылды</div>
+            <div class="popup-sub" id="opponent-left-text"></div>
+            <button class="btn-success" onclick="acknowledgeOpponentLeft()">OK</button>
+        </div>
+    </div>
+
+<script>
+    // Экрандар мен элементтер
+    const loginScreen = document.getElementById('login-screen');
+    const menuScreen = document.getElementById('menu-screen');
+    const multiplayerScreen = document.getElementById('multiplayer-screen');
+    const gameScreen = document.getElementById('game-screen');
+
+    const canvas = document.getElementById('board');
+    const ctx = canvas.getContext('2d');
+    const wallBtn = document.getElementById('wall-btn');
+    const rotateBtn = document.getElementById('rotate-btn');
+    const roomInfo = document.getElementById('room-info');
+    const waitingOverlay = document.getElementById('waiting-overlay');
+    const waitingCode = document.getElementById('waiting-code');
+    const joinPopup = document.getElementById('join-popup');
+    const joinPopupText = document.getElementById('join-popup-text');
+    const winOverlay = document.getElementById('win-overlay');
+    const winText = document.getElementById('win-text');
+    const alertMsg = document.getElementById('alert-msg');
+    const mpAlertMsg = document.getElementById('mp-alert-msg');
+
+    // Ойын тұрақтылары
+    const GRID = 9;
+    const CELL = 40;
+    const WALL = 10;
+    const TOTAL = CELL + WALL;
+    canvas.width = GRID * CELL + (GRID - 1) * WALL;
+    canvas.height = canvas.width;
+
+    // Айнымалылар
+    let myName = "Ойыншы";
+    let p1, p2, current, hWalls, vWalls, wallMode, tempWall, selected;
+
+    // Мультиплеер айнымалылары
+    let isMultiplayer = false;
+    let myRole = 'local'; // 'local', 'host', 'guest'
+    let peer = null;
+    let conn = null;
+    let currentRoomCode = null;
+    let guestConnected = true; // хост үшін ғана 'false' болады, қонақ қосылғанша
+
+    /* ---------------------------------------------------
+       1. МЕНЮ ЖӘНЕ АВТОРИЗАЦИЯ ЛОГИКАСЫ
+    --------------------------------------------------- */
+    function saveNickname() {
+        const input = document.getElementById('nickname-input').value.trim();
+        if(input.length < 2) return alert("Атыңыз кемінде 2 әріп болуы керек!");
+        myName = input;
+        document.getElementById('display-name').innerText = myName;
+        loginScreen.style.display = 'none';
+        menuScreen.style.display = 'flex';
+    }
+
+    function startLocalGame() {
+        menuScreen.style.display = 'none';
+        gameScreen.style.display = 'flex';
+        isMultiplayer = false;
+        myRole = 'local';
+        guestConnected = true;
+        roomInfo.style.display = 'none';
+        document.getElementById('leave-room-btn').style.display = 'inline-block';
+        document.getElementById('leave-room-btn').innerText = "🚪 Шығу";
+        document.getElementById('chat-section').style.display = 'none';
+        clearChat();
+        initGame(myName, "Қызыл");
+    }
+
+    function showMultiplayerMenu() {
+        menuScreen.style.display = 'none';
+        multiplayerScreen.style.display = 'flex';
+        mpAlertMsg.innerText = "";
+    }
+
+    function backToMenu() {
+        multiplayerScreen.style.display = 'none';
+        menuScreen.style.display = 'flex';
+    }
+
+    function showMpAlert(msg, isSuccess) {
+        mpAlertMsg.innerText = msg;
+        mpAlertMsg.style.color = isSuccess ? '#4cd137' : '#e84118';
+        setTimeout(() => { mpAlertMsg.innerText = ""; mpAlertMsg.style.color = '#e84118'; }, 2500);
+    }
+
+    /* ---------------------------------------------------
+       2. МУЛЬТИПЛЕЕР (PEER JS) ЛОГИКАСЫ
+    --------------------------------------------------- */
+    function openAsRoom() {
+        // 6 санды кездейсоқ код жасау
+        const roomCode = Math.floor(100000 + Math.random() * 900000).toString();
+        currentRoomCode = roomCode;
+
+        isMultiplayer = true;
+        myRole = 'host';
+        guestConnected = false;
+
+        initGame(myName, "Қарсылас");
+
+        multiplayerScreen.style.display = 'none';
+        gameScreen.style.display = 'flex';
+
+        roomInfo.style.display = 'block';
+        roomInfo.innerText = "Код: " + roomCode;
+        document.getElementById('leave-room-btn').style.display = 'inline-block';
+        document.getElementById('leave-room-btn').innerText = "🚪 Комнатадан шығу";
+        document.getElementById('chat-section').style.display = 'block';
+        clearChat();
+
+        waitingCode.innerText = roomCode;
+        waitingOverlay.style.display = 'flex';
+
+        // Peer қосу (Host)
+        peer = new Peer('wallchess_' + roomCode);
+
+        peer.on('open', () => {
+            p1.name = myName;
+            updateUI();
+        });
+
+        peer.on('connection', (connection) => {
+            conn = connection;
+            setupConnection();
+            conn.on('open', () => {
+                conn.send({ type: 'hostInfo', hostName: myName });
+            });
+        });
+
+        peer.on('error', (err) => { alert("Қате: " + err.type); });
+    }
+
+    function joinRoom() {
+        const code = document.getElementById('join-code-input').value.trim();
+        if(code.length !== 6) return showMpAlert("6 санды кодты дұрыс енгізіңіз!");
+        currentRoomCode = code;
+
+        peer = new Peer();
+        peer.on('open', () => {
+            conn = peer.connect('wallchess_' + code);
+
+            conn.on('open', () => {
+                isMultiplayer = true;
+                myRole = 'guest';
+                guestConnected = true;
+
+                setupConnection();
+                // Қонақ қосылғанда Host-қа өз атын жібереді
+                conn.send({ type: 'join', guestName: myName });
+            });
+
+            conn.on('error', () => { showMpAlert("Сервер табылмады!"); });
+        });
+
+        peer.on('error', () => { showMpAlert("Сервер табылмады!"); });
+    }
+
+    function setupConnection() {
+        conn.on('data', (data) => {
+            if (data.type === 'hostInfo' && myRole === 'guest') {
+                showMpAlert("Сервер табылды, " + data.hostName + " комнатасына кірілуде...", true);
+                initGame(data.hostName, myName);
+                setTimeout(() => {
+                    multiplayerScreen.style.display = 'none';
+                    gameScreen.style.display = 'flex';
+                    roomInfo.style.display = 'block';
+                    roomInfo.innerText = "Комната: " + currentRoomCode;
+                    document.getElementById('leave-room-btn').style.display = 'inline-block';
+                    document.getElementById('leave-room-btn').innerText = "🚪 Комнатадан шығу";
+                    document.getElementById('chat-section').style.display = 'block';
+                    clearChat();
+                }, 900);
+            }
+            if (data.type === 'chat') {
+                appendChatMessage(data.name, data.text, false);
+                showChatNotify();
+            }
+            if (data.type === 'left') {
+                document.getElementById('opponent-left-text').innerText = data.name + " комнатадан шығып кетті";
+                document.getElementById('opponent-left-popup').style.display = 'flex';
+            }
+            if (data.type === 'join' && myRole === 'host') {
+                p2.name = data.guestName;
+                guestConnected = true;
+                waitingOverlay.style.display = 'none';
+                updateUI();
+                showJoinPopup(p2.name);
+                broadcastState(); // Қонаққа жаңартылған аттарды жіберу
+            }
+            if (data.type === 'state') {
+                p1 = data.state.p1;
+                p2 = data.state.p2;
+                hWalls = data.state.hWalls;
+                vWalls = data.state.vWalls;
+                current = (data.state.currentId === 'p1') ? p1 : p2;
+                updateUI();
+                draw();
+            }
+            if (data.type === 'win') {
+                current = (data.winner === 'p1') ? p1 : p2;
+                showWinUI();
+            }
+            if (data.type === 'reset') {
+                initGame(p1.name, p2.name);
+            }
+        });
+
+        conn.on('close', () => {
+            if (myRole === 'host') {
+                guestConnected = false;
+            }
+        });
+    }
+
+    function showJoinPopup(name) {
+        joinPopupText.innerText = name + " комнатаға қосылды!";
+        joinPopup.style.display = 'flex';
+    }
+
+    function closeJoinPopup() {
+        joinPopup.style.display = 'none';
+    }
+
+    /* ---------------------------------------------------
+       ЧАТ ЛОГИКАСЫ
+    --------------------------------------------------- */
+    let chatNotifyTimeout = null;
+
+    function sendChatMessage() {
+        const input = document.getElementById('chat-input');
+        const text = input.value.trim();
+        if (!text) return;
+        if (!isMultiplayer || !conn || !conn.open) return;
+
+        appendChatMessage(myName, text, true);
+        conn.send({ type: 'chat', name: myName, text: text });
+        input.value = '';
+    }
+
+    function appendChatMessage(name, text, isMe) {
+        const messagesEl = document.getElementById('chat-messages');
+        const msgEl = document.createElement('div');
+        msgEl.className = 'chat-msg ' + (isMe ? 'me' : 'them');
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'chat-name';
+        nameSpan.textContent = name;
+
+        const textSpan = document.createElement('span');
+        textSpan.textContent = text;
+
+        msgEl.appendChild(nameSpan);
+        msgEl.appendChild(textSpan);
+        messagesEl.appendChild(msgEl);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function showChatNotify() {
+        const notifyEl = document.getElementById('chat-notify');
+        notifyEl.style.display = 'block';
+        if (chatNotifyTimeout) clearTimeout(chatNotifyTimeout);
+        chatNotifyTimeout = setTimeout(() => { notifyEl.style.display = 'none'; }, 3000);
+    }
+
+    function scrollToChat() {
+        document.getElementById('chat-section').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function clearChat() {
+        document.getElementById('chat-messages').innerHTML = '';
+        document.getElementById('chat-notify').style.display = 'none';
+        if (chatNotifyTimeout) clearTimeout(chatNotifyTimeout);
+    }
+
+    document.getElementById('chat-input').addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') sendChatMessage();
+    });
+
+    function askLeaveRoom() {
+        document.getElementById('leave-confirm-popup').style.display = 'flex';
+    }
+
+    function closeLeaveConfirm() {
+        document.getElementById('leave-confirm-popup').style.display = 'none';
+    }
+
+    function confirmLeaveRoom() {
+        closeLeaveConfirm();
+        if (isMultiplayer && conn && conn.open) {
+            conn.send({ type: 'left', name: myName });
+        }
+        cleanupConnection();
+        goToMainMenu();
+    }
+
+    function acknowledgeOpponentLeft() {
+        document.getElementById('opponent-left-popup').style.display = 'none';
+        cleanupConnection();
+        goToMainMenu();
+    }
+
+    function cleanupConnection() {
+        if (conn) { try { conn.close(); } catch(e) {} }
+        if (peer) { try { peer.destroy(); } catch(e) {} }
+        conn = null;
+        peer = null;
+        isMultiplayer = false;
+        myRole = 'local';
+        guestConnected = true;
+    }
+
+    function goToMainMenu() {
+        gameScreen.style.display = 'none';
+        document.getElementById('leave-room-btn').style.display = 'none';
+        document.getElementById('chat-section').style.display = 'none';
+        clearChat();
+        roomInfo.style.display = 'none';
+        winOverlay.style.display = 'none';
+        waitingOverlay.style.display = 'none';
+        joinPopup.style.display = 'none';
+        menuScreen.style.display = 'flex';
+    }
+
+    function broadcastState() {
+        if (isMultiplayer && conn && conn.open) {
+            conn.send({
+                type: 'state',
+                state: {
+                    p1: p1,
+                    p2: p2,
+                    hWalls: hWalls,
+                    vWalls: vWalls,
+                    currentId: current === p1 ? 'p1' : 'p2'
+                }
+            });
+        }
+    }
+
+    /* ---------------------------------------------------
+       3. ОЙЫННЫҢ НЕГІЗГІ ЛОГИКАСЫ
+    --------------------------------------------------- */
+    function initGame(name1 = "Көк", name2 = "Қызыл") {
+        p1 = { x: 4, y: 0, color: '#00a8ff', walls: 10, goal: 8, name: name1 };
+        p2 = { x: 4, y: 8, color: '#e84118', walls: 10, goal: 0, name: name2 };
+        current = p1;
+        hWalls = Array.from({length: 8}, () => Array(8).fill(false));
+        vWalls = Array.from({length: 8}, () => Array(8).fill(false));
+        wallMode = false;
+        tempWall = { x: 4, y: 4, isHorizontal: true };
+        selected = false;
+        winOverlay.style.display = "none";
+        wallBtn.innerText = "🧱 Қабырға қою";
+        rotateBtn.style.display = "none";
+        document.getElementById('cancel-wall-btn').style.display = "none";
+
+        updateUI();
+        draw();
+    }
+
+    // Менің кезегім бе, тексеретін функция
+    function isMyTurn() {
+        if (isMultiplayer && myRole === 'host' && !guestConnected) return false;
+        if (!isMultiplayer) return true; // Локальді болса екеуі де баса береді
+        if (myRole === 'host' && current === p1) return true;
+        if (myRole === 'guest' && current === p2) return true;
+        return false;
+    }
+
+    function handleWallButtonClick() {
+        if (isMultiplayer && myRole === 'host' && !guestConnected) return showAlert("Қарсыласты күтіңіз!");
+        if (!isMyTurn()) return showAlert("Сіздің кезегіңіз емес!");
+
+        if (!wallMode) {
+            if (current.walls <= 0) return showAlert("Қабырға таусылды!");
+            wallMode = true;
+            selected = false;
+            wallBtn.innerText = "✅ Осы жерге қою";
+            rotateBtn.style.display = "block";
+            document.getElementById('cancel-wall-btn').style.display = "inline-block";
+        } else {
+            // Қабырға басқа қабырғамен қиылысып немесе қабаттасып тұрмағанын тексеру
+            if (wallConflicts(tempWall.x, tempWall.y, tempWall.isHorizontal, hWalls, vWalls)) {
+                showAlert("Бұл жерге қабырға қоюға болмайды!");
+                draw();
+                return;
+            }
+
+            const newH = cloneWalls(hWalls);
+            const newV = cloneWalls(vWalls);
+            if (tempWall.isHorizontal) newH[tempWall.y][tempWall.x] = true;
+            else newV[tempWall.y][tempWall.x] = true;
+
+            // Екі ойыншының да мақсатқа жол табатынын тексеру
+            const p1HasPath = pathExists(p1.x, p1.y, p1.goal, newH, newV);
+            const p2HasPath = pathExists(p2.x, p2.y, p2.goal, newH, newV);
+
+            if (!p1HasPath || !p2HasPath) {
+                showAlert("Жолды толығымен жабуға болмайды!");
+                draw();
+                return;
+            }
+
+            hWalls = newH;
+            vWalls = newV;
+            current.walls--;
+            finishTurn();
+        }
+        draw();
+    }
+
+    function rotateWall() {
+        tempWall.isHorizontal = !tempWall.isHorizontal;
+        draw();
+    }
+
+    canvas.addEventListener('click', (e) => {
+        if (isMultiplayer && myRole === 'host' && !guestConnected) {
+            return showAlert("Қарсыласты күтіңіз!");
+        }
+        if (!isMyTurn()) {
+            return showAlert("Қарсыластың жүрісін күтіңіз!");
+        }
+
+        const rect = canvas.getBoundingClientRect();
+        const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+        const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+        let cx = Math.floor(x / TOTAL);
+        let cy = Math.floor(y / TOTAL);
+
+        if (wallMode) {
+            if (cx < 8 && cy < 8) { tempWall.x = cx; tempWall.y = cy; }
+        } else {
+            if (cx === current.x && cy === current.y) {
+                selected = !selected;
+            } else if (selected && isNeighbor(current.x, current.y, cx, cy)) {
+                if (!hasWallBetween(current.x, current.y, cx, cy)) {
+                    current.x = cx; current.y = cy;
+                    if(current.y === current.goal) return showWin();
+                    finishTurn();
+                } else {
+                    showAlert("Алдыңызда кедергі тұр!");
+                }
+            }
+        }
+        draw();
+    });
+
+    // Екі торкөз арасында қабырға бар-жоғын тексеру (жалпы нұсқа, кез келген қабырға жиынтығымен)
+    function wallBlocks(x1, y1, x2, y2, hArr, vArr) {
+        if (y1 > y2) return hArr[y2]?.[x1] || hArr[y2]?.[x1-1];
+        if (y1 < y2) return hArr[y1]?.[x1] || hArr[y1]?.[x1-1];
+        if (x1 > x2) return vArr[y1]?.[x2] || vArr[y1-1]?.[x2];
+        if (x1 < x2) return vArr[y1]?.[x1] || vArr[y1-1]?.[x1];
+        return false;
+    }
+
+    // Қабырғадан өту логикасы (ағымдағы нақты тақтаға қатысты)
+    function hasWallBetween(x1, y1, x2, y2) {
+        return wallBlocks(x1, y1, x2, y2, hWalls, vWalls);
+    }
+
+    function cloneWalls(arr) {
+        return arr.map(row => row.slice());
+    }
+
+    // Жаңа қабырға бұрыннан тұрған қабырғамен қиылысатынын/қабаттасатынын тексеру
+    // (мысалы, көлденең және тік қабырға дәл бір нүктеде айқасып, тесіксіз "+" жасамауы керек)
+    function wallConflicts(x, y, isHorizontal, hArr, vArr) {
+        if (isHorizontal) {
+            if (hArr[y][x]) return true;
+            if (x > 0 && hArr[y][x-1]) return true;
+            if (x < 7 && hArr[y][x+1]) return true;
+            if (vArr[y][x]) return true;
+        } else {
+            if (vArr[y][x]) return true;
+            if (y > 0 && vArr[y-1][x]) return true;
+            if (y < 7 && vArr[y+1][x]) return true;
+            if (hArr[y][x]) return true;
+        }
+        return false;
+    }
+
+    // Берілген қабырға жиынтығымен ойыншының мақсатына жол бар-жоғын тексеру (BFS)
+    function pathExists(startX, startY, goalY, hArr, vArr) {
+        const visited = new Set([startX + ',' + startY]);
+        const queue = [[startX, startY]];
+        let head = 0;
+
+        while (head < queue.length) {
+            const [x, y] = queue[head++];
+            if (y === goalY) return true;
+
+            const neighbors = [[x+1,y],[x-1,y],[x,y+1],[x,y-1]];
+            for (const [nx, ny] of neighbors) {
+                if (nx < 0 || nx > 8 || ny < 0 || ny > 8) continue;
+                const key = nx + ',' + ny;
+                if (visited.has(key)) continue;
+                if (wallBlocks(x, y, nx, ny, hArr, vArr)) continue;
+                visited.add(key);
+                queue.push([nx, ny]);
+            }
+        }
+        return false;
+    }
+
+    function finishTurn() {
+        wallMode = false;
+        selected = false;
+        wallBtn.innerText = "🧱 Қабырға қою";
+        rotateBtn.style.display = "none";
+        document.getElementById('cancel-wall-btn').style.display = "none";
+        current = (current === p1) ? p2 : p1;
+        updateUI();
+        draw();
+        broadcastState(); // Жүріс біткенде қарсыласқа ақпарат жібереміз
+    }
+
+    function cancelWallMode() {
+        wallMode = false;
+        selected = false;
+        wallBtn.innerText = "🧱 Қабырға қою";
+        rotateBtn.style.display = "none";
+        document.getElementById('cancel-wall-btn').style.display = "none";
+        draw();
+    }
+
+    function showWin() {
+        showWinUI();
+        if (isMultiplayer && conn) {
+            conn.send({ type: 'win', winner: current === p1 ? 'p1' : 'p2' });
+        }
+    }
+
+    function showWinUI() {
+        winText.innerText = current.name + " жеңді!";
+        winText.style.color = current.color;
+        winOverlay.style.display = "flex";
+    }
+
+    function resetGame() {
+        initGame(p1.name, p2.name);
+        if (isMultiplayer && conn) {
+            conn.send({ type: 'reset' });
+        }
+    }
+
+    /* ---------------------------------------------------
+       4. ВИЗУАЛ ЖӘНЕ СУРЕТ САЛУ
+    --------------------------------------------------- */
+    function updateUI() {
+        if (!p1 || !p2) return;
+        document.getElementById('p1-name').innerText = p1.name;
+        document.getElementById('p2-name').innerText = p2.name;
+        document.getElementById('p1-walls').innerText = p1.walls;
+        document.getElementById('p2-walls').innerText = p2.walls;
+        const status = document.getElementById('status-text');
+        status.innerText = current.name + " жүрісі";
+        status.style.color = current.color;
+    }
+
+    function showAlert(msg) {
+        alertMsg.innerText = msg;
+        setTimeout(() => alertMsg.innerText = "", 2000);
+    }
+
+    function isNeighbor(x1, y1, x2, y2) { return Math.abs(x1 - x2) + Math.abs(y1 - y2) === 1; }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        for(let y=0; y<GRID; y++) {
+            for(let x=0; x<GRID; x++) {
+                ctx.fillStyle = "#718093";
+                drawRoundedRect(x*TOTAL, y*TOTAL, CELL, CELL, 5);
+
+                if (selected && !wallMode && isNeighbor(current.x, current.y, x, y)) {
+                    ctx.fillStyle = "rgba(76, 209, 55, 0.4)";
+                    ctx.fillRect(x*TOTAL, y*TOTAL, CELL, CELL);
+                }
+            }
+        }
+
+        ctx.fillStyle = "#fbc531";
+        for(let y=0; y<8; y++) {
+            for(let x=0; x<8; x++) {
+                if(hWalls[y][x]) ctx.fillRect(x*TOTAL, (y+1)*TOTAL-WALL, TOTAL+CELL, WALL);
+                if(vWalls[y][x]) ctx.fillRect((x+1)*TOTAL-WALL, y*TOTAL, WALL, TOTAL+CELL);
+            }
+        }
+
+        if (wallMode) {
+            ctx.fillStyle = "rgba(251, 197, 49, 0.5)";
+            if (tempWall.isHorizontal) ctx.fillRect(tempWall.x*TOTAL, (tempWall.y+1)*TOTAL-WALL, TOTAL+CELL, WALL);
+            else ctx.fillRect((tempWall.x+1)*TOTAL-WALL, tempWall.y*TOTAL, WALL, TOTAL+CELL);
+        }
+
+        drawPawn(p1.x, p1.y, p1.color, selected && current === p1);
+        drawPawn(p2.x, p2.y, p2.color, selected && current === p2);
+    }
+
+    function drawPawn(x, y, color, isSelected) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x*TOTAL + CELL/2, y*TOTAL + CELL/2, CELL/2.5, 0, Math.PI*2);
+        ctx.fill();
+        if(isSelected) {
+            ctx.strokeStyle = "white";
+            ctx.lineWidth = 3;
+            ctx.stroke();
+        }
+    }
+
+    function drawRoundedRect(x, y, w, h, r) {
+        ctx.beginPath(); ctx.moveTo(x+r, y); ctx.arcTo(x+w, y, x+w, y+h, r);
+        ctx.arcTo(x+w, y+h, x, y+h, r); ctx.arcTo(x, y+h, x, y, r);
+        ctx.arcTo(x, y, x+w, y, r); ctx.fill();
+    }
+</script>
+</body>
+</html>
